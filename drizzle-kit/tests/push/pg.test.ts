@@ -29,6 +29,7 @@ import {
 	text,
 	time,
 	timestamp,
+	unique,
 	uniqueIndex,
 	uuid,
 	varchar,
@@ -4409,4 +4410,70 @@ test('alter inherit in role', async (t) => {
 	for (const st of sqlStatements) {
 		await client.query(st);
 	}
+});
+
+test('unique constraint with nulls not distinct: no changes', async () => {
+	const client = new PGlite();
+
+	const schema = {
+		table: pgTable('table', {
+			a: integer('a'),
+			b: text('b'),
+		}, (t) => [unique('table_a_b_key').on(t.a, t.b).nullsNotDistinct()]),
+	};
+
+	const { statements, sqlStatements } = await diffTestSchemasPush(client, schema, schema, [], false, ['public']);
+
+	expect(statements.length).toBe(0);
+	expect(sqlStatements.length).toBe(0);
+});
+
+test('unique constraint: enable nulls not distinct', async () => {
+	const client = new PGlite();
+
+	const schema1 = {
+		table: pgTable('table', {
+			a: integer('a'),
+			b: text('b'),
+		}, (t) => [unique('table_a_b_key').on(t.a, t.b)]),
+	};
+
+	const schema2 = {
+		table: pgTable('table', {
+			a: integer('a'),
+			b: text('b'),
+		}, (t) => [unique('table_a_b_key').on(t.a, t.b).nullsNotDistinct()]),
+	};
+
+	const { sqlStatements } = await diffTestSchemasPush(client, schema1, schema2, [], false, ['public']);
+
+	expect(sqlStatements).toStrictEqual([
+		'ALTER TABLE "table" DROP CONSTRAINT "table_a_b_key";',
+		'ALTER TABLE "table" ADD CONSTRAINT "table_a_b_key" UNIQUE NULLS NOT DISTINCT("a","b");',
+	]);
+});
+
+test('unique constraint: disable nulls not distinct', async () => {
+	const client = new PGlite();
+
+	const schema1 = {
+		table: pgTable('table', {
+			a: integer('a'),
+			b: text('b'),
+		}, (t) => [unique('table_a_b_key').on(t.a, t.b).nullsNotDistinct()]),
+	};
+
+	const schema2 = {
+		table: pgTable('table', {
+			a: integer('a'),
+			b: text('b'),
+		}, (t) => [unique('table_a_b_key').on(t.a, t.b)]),
+	};
+
+	const { sqlStatements } = await diffTestSchemasPush(client, schema1, schema2, [], false, ['public']);
+
+	expect(sqlStatements).toStrictEqual([
+		'ALTER TABLE "table" DROP CONSTRAINT "table_a_b_key";',
+		'ALTER TABLE "table" ADD CONSTRAINT "table_a_b_key" UNIQUE("a","b");',
+	]);
 });

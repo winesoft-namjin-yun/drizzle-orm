@@ -1360,6 +1360,26 @@ WHERE
 						}
 					}
 
+					if (uniqueConstrainsRows.length > 0) {
+						// NULLS NOT DISTINCT is a property of the index backing the constraint (pg_index.indnullsnotdistinct, PG 15+).
+						// to_jsonb() keeps the query valid on older servers, where the column does not exist and the value is always false.
+						const uniqueNullsNotDistinct = await db.query<{ constraint_name: string; nulls_not_distinct: boolean }>(
+							`SELECT con.conname AS constraint_name,
+        coalesce((to_jsonb(i) ->> 'indnullsnotdistinct')::boolean, false) AS nulls_not_distinct
+      FROM pg_constraint con
+      JOIN pg_class t ON t.oid = con.conrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+      JOIN pg_index i ON i.indexrelid = con.conindid
+      WHERE con.contype = 'u' AND n.nspname = '${tableSchema}' AND t.relname = '${tableName}';`,
+						);
+
+						for (const row of uniqueNullsNotDistinct) {
+							if (typeof uniqueConstrains[row.constraint_name] !== 'undefined') {
+								uniqueConstrains[row.constraint_name].nullsNotDistinct = row.nulls_not_distinct === true;
+							}
+						}
+					}
+
 					checksCount += tableChecks.length;
 					if (progressCallback) {
 						progressCallback('checks', checksCount, 'fetching');
